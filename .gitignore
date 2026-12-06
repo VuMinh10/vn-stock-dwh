@@ -1,0 +1,34 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Environment variables & secrets
+.env
+
+# ETL data directories (keep master reference if any)
+data/staging/
+data/processed/
+
+# Runtime logs
+logs/
+*.log
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# OS, Office & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+~$*
+*.tmp
+*.docx
+*.pdf
+docs/*Tiendo*
+docs/BaoCao*
