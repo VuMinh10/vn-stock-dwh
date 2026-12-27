@@ -114,6 +114,10 @@ def load_dim_date(cur, batch_dir: Path) -> int:
     df["is_weekend"] = df["is_weekend"].astype(bool)
     df["is_trading_day"] = df["is_trading_day"].astype(bool)
 
+    df_p_dates = pd.read_parquet(batch_dir / "fact_daily_prices.parquet", columns=["date_key"])
+    min_dk = int(df_p_dates["date_key"].min()) if not df_p_dates.empty else 0
+    max_dk = int(df_p_dates["date_key"].max()) if not df_p_dates.empty else 99991231
+
     cur.execute("""
         CREATE TEMP TABLE tmp_dim_date (
             date_key INT,
@@ -129,7 +133,8 @@ def load_dim_date(cur, batch_dir: Path) -> int:
     """)
     copy_df_to_temp(cur, df, "tmp_dim_date")
 
-    cur.execute("""
+    cur.execute(
+        """
         INSERT INTO dwh.dim_date (
             date_key, full_date, day_of_week, day_name,
             month, quarter, year, is_weekend, is_trading_day
@@ -146,8 +151,13 @@ def load_dim_date(cur, batch_dir: Path) -> int:
             quarter = EXCLUDED.quarter,
             year = EXCLUDED.year,
             is_weekend = EXCLUDED.is_weekend,
-            is_trading_day = EXCLUDED.is_trading_day;
-    """)
+            is_trading_day = CASE
+                WHEN EXCLUDED.date_key BETWEEN %s AND %s THEN EXCLUDED.is_trading_day
+                ELSE dwh.dim_date.is_trading_day
+            END;
+        """,
+        (min_dk, max_dk),
+    )
     affected = cur.rowcount
     logger.info(f"[dim_date] Upserted {affected} rows.")
     return affected
@@ -211,12 +221,12 @@ def load_fact_daily_prices(cur, batch_dir: Path) -> int:
             low_price = EXCLUDED.low_price,
             close_price = EXCLUDED.close_price,
             volume = EXCLUDED.volume,
-            ma_20 = EXCLUDED.ma_20,
-            ma_50 = EXCLUDED.ma_50,
-            rsi_14 = EXCLUDED.rsi_14,
-            bb_upper = EXCLUDED.bb_upper,
-            bb_lower = EXCLUDED.bb_lower,
-            vol_ratio_20d = EXCLUDED.vol_ratio_20d;
+            ma_20 = COALESCE(EXCLUDED.ma_20, dwh.fact_daily_prices.ma_20),
+            ma_50 = COALESCE(EXCLUDED.ma_50, dwh.fact_daily_prices.ma_50),
+            rsi_14 = COALESCE(EXCLUDED.rsi_14, dwh.fact_daily_prices.rsi_14),
+            bb_upper = COALESCE(EXCLUDED.bb_upper, dwh.fact_daily_prices.bb_upper),
+            bb_lower = COALESCE(EXCLUDED.bb_lower, dwh.fact_daily_prices.bb_lower),
+            vol_ratio_20d = COALESCE(EXCLUDED.vol_ratio_20d, dwh.fact_daily_prices.vol_ratio_20d);
     """)
     affected = cur.rowcount
     logger.info(f"[fact_daily_prices] Upserted {affected} rows.")
@@ -274,12 +284,12 @@ def load_fact_financial_ratios(cur, batch_dir: Path) -> int:
         INNER JOIN dwh.dim_company c ON c.symbol = t.symbol
         ON CONFLICT (company_key, year, quarter) DO UPDATE SET
             symbol = EXCLUDED.symbol,
-            pe_ratio = EXCLUDED.pe_ratio,
-            pb_ratio = EXCLUDED.pb_ratio,
-            roe = EXCLUDED.roe,
-            roa = EXCLUDED.roa,
-            eps = EXCLUDED.eps,
-            debt_to_equity = EXCLUDED.debt_to_equity,
+            pe_ratio = COALESCE(EXCLUDED.pe_ratio, dwh.fact_financial_ratios.pe_ratio),
+            pb_ratio = COALESCE(EXCLUDED.pb_ratio, dwh.fact_financial_ratios.pb_ratio),
+            roe = COALESCE(EXCLUDED.roe, dwh.fact_financial_ratios.roe),
+            roa = COALESCE(EXCLUDED.roa, dwh.fact_financial_ratios.roa),
+            eps = COALESCE(EXCLUDED.eps, dwh.fact_financial_ratios.eps),
+            debt_to_equity = COALESCE(EXCLUDED.debt_to_equity, dwh.fact_financial_ratios.debt_to_equity),
             updated_at = CURRENT_TIMESTAMP;
     """)
     affected = cur.rowcount

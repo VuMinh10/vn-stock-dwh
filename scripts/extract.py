@@ -58,6 +58,16 @@ def call_with_retry(
     for attempt in range(1, max_retries + 1):
         try:
             return func(*args, **kwargs)
+        except requests.HTTPError as e:
+            status_code = e.response.status_code if e.response is not None else None
+            # Không retry với lỗi dữ liệu cố định phía client (400/404 như mã hủy niêm yết); vẫn retry với 429 và 5xx
+            if status_code in (400, 404) or attempt == max_retries:
+                raise
+            sleep_time = base_delay * (2 ** (attempt - 1))
+            logger.warning(
+                f"Attempt {attempt}/{max_retries} failed (HTTP {status_code}): {e}. Retry in {sleep_time:.1f}s"
+            )
+            time.sleep(sleep_time)
         except Exception as e:
             if attempt == max_retries:
                 raise
